@@ -79,7 +79,7 @@ class FieldDescription:
     ParameterTypeName: str
 
 class PromptingException(Exception):
-    pass
+    ...
 
 class ReadKeyOptions(IntFlag):
     AllowCtrlC = 0x01
@@ -89,8 +89,8 @@ class ReadKeyOptions(IntFlag):
     def HasFlag(self, flag: ReadKeyOptions) -> bool: ...
 
 class PSHost:
-    def __init__(self, ui: "PSHostUserInterface") -> None: ...
-    _ui: "PSHostUserInterface"
+    def __init__(self, ui: PSHostUserInterface) -> None: ...
+    _ui: PSHostUserInterface
     _name: str
     _version: Version
     _instance_id: Guid
@@ -98,7 +98,7 @@ class PSHost:
 
 class PSHostUserInterface:
     @property
-    def RawUI(self) -> "PSHostRawUserInterface": ...
+    def RawUI(self) -> PSHostRawUserInterface: ...
     @property
     def SupportsVirtualTerminal(self) -> bool: ...
     def Write(self, *args: Any) -> None: ...

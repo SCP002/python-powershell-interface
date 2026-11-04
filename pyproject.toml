@@ -3,10 +3,10 @@ name = "python-powershell-interface"
 version = "0.1.0"
 description = "Run PowerShell commands and scripts on Windows in a Python-friendly way"
 readme = "README.md"
-requires-python = ">=3.13"
+requires-python = ">=3.14"
 dependencies = [
     "pwinput>=1.0.3",
-    "pythonnet>=3.1.0",
+    "pythonnet>=3.2.1",
     "rich>=15.0.0",
 ]
 

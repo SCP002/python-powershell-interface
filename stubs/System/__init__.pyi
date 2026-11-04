@@ -1,9 +1,7 @@
 from enum import IntEnum
-from typing import Any, ClassVar, TypeVar
+from typing import Any, ClassVar
 
 from System.Management.Automation.Host import ConsoleColor as ConsoleColor
-
-_T = TypeVar("_T")
 
 class Version:
     Major: int
@@ -11,12 +9,10 @@ class Version:
     Build: int
     Revision: int
     def __init__(self, major: int, minor: int, build: int | None = None, revision: int | None = None) -> None: ...
-    def __str__(self) -> str: ...
 
 class Guid:
     @staticmethod
     def NewGuid() -> Guid: ...
-    def __str__(self) -> str: ...
     def __eq__(self, other: object) -> bool: ...
 
 class Array:
