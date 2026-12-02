@@ -3,7 +3,7 @@ name = "python-powershell-interface"
 version = "0.1.0"
 description = "Run PowerShell commands and scripts on Windows in a Python-friendly way"
 readme = "README.md"
-requires-python = ">=3.14"
+requires-python = ">=3.15"
 dependencies = [
     "pwinput>=1.0.3",
     "pythonnet>=3.2.1",
@@ -12,13 +12,27 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "mypy",
-    "ruff",
+    "mypy>=2.4.1",
+    "ruff>=0.17.6",
 ]
 
 [tool.mypy]
+show_error_codes = true
 follow_untyped_imports = true
+disallow_untyped_calls = true
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+check_untyped_defs = true
+disallow_untyped_decorators = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_return_any = true
+warn_unreachable = true
 mypy_path = "stubs"
+explicit_package_bases = true
+
+[tool.ruff]
+line-length = 120
 
 [tool.pyright]
 extraPaths = ["stubs"]
