@@ -78,8 +78,7 @@ class FieldDescription:
     HelpMessage: str
     ParameterTypeName: str
 
-class PromptingException(Exception):
-    ...
+class PromptingException(Exception): ...
 
 class ReadKeyOptions(IntFlag):
     AllowCtrlC = 0x01
