@@ -1,4 +1,4 @@
-#! /usr/bin/env uv run
+"""Example: get a property of a PowerShell output object."""
 
 import powershell
 
