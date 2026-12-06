@@ -1,3 +1,5 @@
+"""PowerShell in this process through pythonnet, with a host that prints to the console through rich."""
+
 import os
 import pathlib
 import shutil
@@ -12,24 +14,23 @@ import rich.progress
 import rich.style
 import rich.text
 
-# # For .NET Core:
-# # Install .NET Runtime: (`winget install Microsoft.DotNet.Runtime.9`)
+# PowerShell 7 on .NET Core instead, with the .NET Runtime installed (winget install Microsoft.DotNet.Runtime.9):
 # pythonnet.load("coreclr")
-# program_files = pathlib.Path(os.environ["ProgramFiles"])
-# automation_root = program_files / "PowerShell" / "7"
+# _AUTOMATION_DIR = pathlib.Path(os.environ["ProgramFiles"]) / "PowerShell" / "7"
 
-# For .NET Framework:
+# Windows PowerShell 5.1 on .NET Framework
 pythonnet.load("netfx")
-win_dir = pathlib.Path(os.environ["WinDir"])
-automation_root = win_dir / "Microsoft.NET" / "assembly" / "GAC_MSIL" / "System.Management.Automation"
+_AUTOMATION_DIR = (
+    pathlib.Path(os.environ["WinDir"]) / "Microsoft.NET" / "assembly" / "GAC_MSIL" / "System.Management.Automation"
+)
 
-automation_dll = next(automation_root.rglob("System.Management.Automation.dll"), None)
-if automation_dll is None:
-    raise FileNotFoundError(f"System.Management.Automation.dll not found in {automation_root}")
+_AUTOMATION_DLL_FILE = next(_AUTOMATION_DIR.rglob("System.Management.Automation.dll"), None)
+if _AUTOMATION_DLL_FILE is None:
+    raise FileNotFoundError(f"System.Management.Automation.dll not found in {_AUTOMATION_DIR}")
 
 import clr
 
-clr.AddReference(str(automation_dll))
+clr.AddReference(str(_AUTOMATION_DLL_FILE))
 
 import System
 import System.Management.Automation.Host
@@ -67,8 +68,8 @@ from System.Management.Automation.Host import (
 )
 from System.Security import SecureString
 
-# Mapping between .NET ConsoleColor and rich color names, matching the standard console palette
-_RICH_COLORS: dict[ConsoleColor, str] = {
+# Rich colors of the standard console palette
+_RICH_COLOR_BY_CONSOLE_COLOR: dict[ConsoleColor, str] = {
     ConsoleColor.Black: "black",
     ConsoleColor.DarkBlue: "blue",
     ConsoleColor.DarkGreen: "green",
@@ -89,7 +90,7 @@ _RICH_COLORS: dict[ConsoleColor, str] = {
 
 
 class CustomPSHost(System.Management.Automation.Host.PSHost):
-    """Custom PowerShell host implementation."""
+    """PowerShell host for PowerShell."""
 
     __namespace__ = "System.Management.Automation.Host"
 
@@ -125,23 +126,23 @@ class CustomPSHost(System.Management.Automation.Host.PSHost):
         return self._version
 
     def EnterNestedPrompt(self) -> None:
-        """Requests a nested interactive prompt session"""
+        pass
 
     def ExitNestedPrompt(self) -> None:
-        """Exits a nested interactive prompt session"""
+        pass
 
     def NotifyBeginApplication(self) -> None:
-        """Called before executing external process"""
+        pass
 
     def NotifyEndApplication(self) -> None:
-        """Called after external process completes"""
+        pass
 
     def SetShouldExit(self, exit_code: int) -> None:
-        """Informs host that PowerShell wants to exit"""
+        pass
 
 
 class CustomPSHostUI(System.Management.Automation.Host.PSHostUserInterface):
-    """Custom implementation of PowerShell host user interface."""
+    """User interface of the host: prompts in the console, output and progress through rich."""
 
     __namespace__ = "System.Management.Automation.Host"
 
@@ -151,7 +152,7 @@ class CustomPSHostUI(System.Management.Automation.Host.PSHostUserInterface):
         self._supports_virtual_terminal = False
         self._err_console = rich.console.Console(stderr=True)
         self._progress: rich.progress.Progress | None = None
-        # Mapping between powershell record source id + activity id and rich progress task id
+        # (source ID, activity ID) of a progress record -> rich task
         self._progress_tasks: dict[tuple[int, int], rich.progress.TaskID] = {}
 
     def get_RawUI(self) -> CustomPSHostRawUserInterface:
@@ -190,7 +191,7 @@ class CustomPSHostUI(System.Management.Automation.Host.PSHostUserInterface):
     ) -> int:
         self._write_header(caption, message)
 
-        # Labels mark their hotkey with an ampersand, e.g. "&Yes"
+        # A label marks its hotkey with an ampersand, such as "&Yes"
         hotkeys: dict[str, int] = {}
         labels: list[str] = []
         for idx, choice in enumerate(choices):
@@ -205,7 +206,7 @@ class CustomPSHostUI(System.Management.Automation.Host.PSHostUserInterface):
                 line += f" - {choice.HelpMessage}"
             self._write(line, end="\n")
 
-        # A default choice of -1 means there is no default
+        # -1: no default
         has_default = 0 <= default_choice < len(choices)
         prompt = f"Choice [{labels[default_choice]}]: " if has_default else "Choice: "
         while True:
@@ -314,12 +315,12 @@ class CustomPSHostUI(System.Management.Automation.Host.PSHostUserInterface):
             self._progress = rich.progress.Progress(transient=True, expand=True)
             self._progress.start()
 
-        # Progress descriptions are parsed as rich markup
+        # rich parses progress descriptions as markup
         description = rich.markup.escape(record.Activity)
         if record.StatusDescription:
             description += f" - {rich.markup.escape(record.StatusDescription)}"
 
-        # Negative percentage means it is unknown
+        # Negative: unknown
         percent: int = record.PercentComplete
         if task_id is None:
             self._progress_tasks[key] = self._progress.add_task(
@@ -339,7 +340,7 @@ class CustomPSHostUI(System.Management.Automation.Host.PSHostUserInterface):
         self._write(f"WARNING: {message}", style="yellow", end="\n")
 
     def stop_progress(self) -> None:
-        """Hide all progress bars, e.g. when a pipeline ended without completing them."""
+        """Hide all progress bars, such as when a pipeline ended without completing them."""
         if self._progress is not None:
             self._progress.stop()
             self._progress = None
@@ -352,20 +353,19 @@ class CustomPSHostUI(System.Management.Automation.Host.PSHostUserInterface):
         end: str = "",
         console: rich.console.Console | None = None,
     ) -> None:
-        """Print text as is, without rich markup, highlighting or wrapping."""
+        """Print the text as is, without rich markup, highlighting or wrapping."""
         console = console or rich.get_console()
         console.print(rich.text.Text(text, style=style or ""), end=end, soft_wrap=True)
         console.file.flush()
 
     def _write_header(self, caption: str | None, message: str | None) -> None:
-        """Print caption and message of a prompt."""
         if caption:
             self._write(caption, end="\n")
         if message:
             self._write(message, end="\n")
 
     def _read_secure_string(self, prompt: str) -> SecureString:
-        """Read secure string with asterisk masking."""
+        """Read a SecureString, showing asterisks."""
         secure_str = SecureString()
         for char in pwinput.pwinput(prompt):
             secure_str.AppendChar(char)
@@ -374,14 +374,14 @@ class CustomPSHostUI(System.Management.Automation.Host.PSHostUserInterface):
         return secure_str
 
     def _get_rich_style(self, fg_color: ConsoleColor, bg_color: ConsoleColor) -> rich.style.Style:
-        """Map .NET ConsoleColor to rich style, keeping terminal defaults for host default colors"""
-        fg_name = None if fg_color == self._raw_ui.get_ForegroundColor() else _RICH_COLORS.get(fg_color)
-        bg_name = None if bg_color == self._raw_ui.get_BackgroundColor() else _RICH_COLORS.get(bg_color)
+        """Return the rich style of the colors, keeping the terminal colors for the default ones of the host."""
+        fg_name = None if fg_color == self._raw_ui.get_ForegroundColor() else _RICH_COLOR_BY_CONSOLE_COLOR.get(fg_color)
+        bg_name = None if bg_color == self._raw_ui.get_BackgroundColor() else _RICH_COLOR_BY_CONSOLE_COLOR.get(bg_color)
         return rich.style.Style(color=fg_name, bgcolor=bg_name)
 
 
 class CustomPSHostRawUserInterface(System.Management.Automation.Host.PSHostRawUserInterface):
-    """Minimal implementation of PowerShell's raw user interface for console operations."""
+    """Raw user interface of the host: a console buffer kept in memory."""
 
     __namespace__ = "System.Management.Automation.Host"
 
@@ -394,7 +394,7 @@ class CustomPSHostRawUserInterface(System.Management.Automation.Host.PSHostRawUs
         self._window_size = Size(columns, lines)
         self._window_position = Coordinates(0, 0)
         self._cursor_position = Coordinates(0, 0)
-        self._cursor_size = 1  # Percentage (1-100)
+        self._cursor_size = 1  # Percent
         self._max_window_size = Size(columns, lines)
         self._max_physical_window_size = Size(columns, lines)
         self._window_title = ""
@@ -402,7 +402,7 @@ class CustomPSHostRawUserInterface(System.Management.Automation.Host.PSHostRawUs
         self._buffer: list[list[BufferCell]] = []
         self._resize_buffer()
 
-    # Pythonnet overrides .NET properties through get_/set_ methods, not Python properties
+    # pythonnet overrides .NET properties through get_ and set_ methods, not Python properties
 
     def get_BackgroundColor(self) -> ConsoleColor:
         return self._background_color
@@ -464,12 +464,11 @@ class CustomPSHostRawUserInterface(System.Management.Automation.Host.PSHostRawUs
         return System.Console.KeyAvailable
 
     def FlushInputBuffer(self) -> None:
-        """Clear any pending key presses in the input buffer."""
         while System.Console.KeyAvailable:
             System.Console.ReadKey(True)
 
     def GetBufferContents(self, rectangle: Rectangle) -> Any:
-        """Returns a 2D array (BufferCell[,]) of cells representing the console buffer area."""
+        """Return the cells of the rectangle as BufferCell[,], empty cells outside the buffer."""
         width = max(rectangle.Right - rectangle.Left + 1, 0)
         height = max(rectangle.Bottom - rectangle.Top + 1, 0)
 
@@ -478,7 +477,6 @@ class CustomPSHostRawUserInterface(System.Management.Automation.Host.PSHostRawUs
             for col_idx in range(width):
                 x = rectangle.Left + col_idx
                 y = rectangle.Top + row_idx
-                # Return default cell if out of bounds
                 cell_grid[row_idx, col_idx] = (
                     self._buffer[y][x] if self._is_valid_position(x, y) else self._empty_cell()
                 )
@@ -492,18 +490,7 @@ class CustomPSHostRawUserInterface(System.Management.Automation.Host.PSHostRawUs
     def ReadKey(self, options: ReadKeyOptions) -> KeyInfo: ...
 
     def ReadKey(self, *args: Any) -> KeyInfo:  # type: ignore[misc]
-        """
-        Reads the next keystroke, waiting until a key is pressed.
-
-        Args:
-            *args: Either empty (default options) or a single ReadKeyOptions value.
-
-        Returns:
-            KeyInfo: Information about the pressed key.
-
-        Raises:
-            TypeError: If incorrect number of arguments provided.
-        """
+        """Wait for a key press and return it. Takes no arguments or ReadKeyOptions."""
         nargs = len(args)
 
         if nargs == 0:
@@ -513,11 +500,9 @@ class CustomPSHostRawUserInterface(System.Management.Automation.Host.PSHostRawUs
         else:
             raise TypeError("ReadKey takes 0 or 1 arguments")
 
-        # Determine intercept (suppress echo) based on NoEcho option
         intercept = key_options.HasFlag(ReadKeyOptions.NoEcho)
         console_key_info = System.Console.ReadKey(intercept)
 
-        # Map modifiers to ControlKeyStates
         control_key_state = ControlKeyStates(0)
         modifiers = console_key_info.Modifiers
 
@@ -528,7 +513,6 @@ class CustomPSHostRawUserInterface(System.Management.Automation.Host.PSHostRawUs
         if modifiers.HasFlag(System.ConsoleModifiers.Control):
             control_key_state |= ControlKeyStates.LeftCtrlPressed
 
-        # Add lock key states
         if System.Console.CapsLock:
             control_key_state |= ControlKeyStates.CapsLockOn
         if System.Console.NumberLock:
@@ -536,9 +520,9 @@ class CustomPSHostRawUserInterface(System.Management.Automation.Host.PSHostRawUs
 
         return KeyInfo(
             int(console_key_info.Key),  # Virtual key code
-            console_key_info.KeyChar,  # Character representation
-            control_key_state,  # Modifier flags
-            True,  # KeyDown=True (always)
+            console_key_info.KeyChar,
+            control_key_state,
+            True,  # KeyDown
         )
 
     def ScrollBufferContents(
@@ -548,28 +532,18 @@ class CustomPSHostRawUserInterface(System.Management.Automation.Host.PSHostRawUs
         clip: Rectangle,
         fill: BufferCell,
     ) -> None:
-        """
-        Scrolls a region of the buffer, moving content from a source rectangle to a destination location.
-        The vacated area is filled with the specified fill cell.
-
-        Args:
-            source: Source rectangle to scroll
-            destination: Top-left coordinates of destination area
-            clip: Clipping rectangle (only this area is affected)
-            fill: Cell to fill in vacated areas
-        """
+        """Move the source rectangle to the destination within the clip rectangle, filling the vacated cells."""
 
         def in_clip(x: int, y: int) -> bool:
             return clip.Left <= x <= clip.Right and clip.Top <= y <= clip.Bottom and self._is_valid_position(x, y)
 
-        # Calculate scroll vector
         dx = destination.X - source.Left
         dy = destination.Y - source.Top
 
-        # Keep the original state to copy from, as source and destination may overlap
+        # Source and destination may overlap
         old_buffer = [row[:] for row in self._buffer]
 
-        # Fill the source area first, so the moved content written over it is preserved
+        # Fill the source first, so the moved content written over it stays
         for y in range(source.Top, source.Bottom + 1):
             for x in range(source.Left, source.Right + 1):
                 if in_clip(x, y):
@@ -591,12 +565,7 @@ class CustomPSHostRawUserInterface(System.Management.Automation.Host.PSHostRawUs
         arg1: Any,
         arg2: Any,
     ) -> None:
-        """
-        Sets buffer contents.
-        Handles both overloads:
-          1. Fill rectangle with a single cell
-          2. Write content grid (BufferCell[,]) starting at origin
-        """
+        """Fill a rectangle with a cell, or write BufferCell[,] at an origin."""
         if isinstance(arg1, Rectangle) and isinstance(arg2, BufferCell):
             self._fill_rectangle(arg1, arg2)
         elif isinstance(arg1, Coordinates) and isinstance(arg2, System.Array) and arg2.Rank == 2:
@@ -608,7 +577,7 @@ class CustomPSHostRawUserInterface(System.Management.Automation.Host.PSHostRawUs
         return BufferCell(" ", self._foreground_color, self._background_color, BufferCellType.Complete)
 
     def _resize_buffer(self) -> None:
-        """Resize the internal buffer to the buffer size, keeping existing cells"""
+        """Resize the buffer to the buffer size, keeping the cells that fit."""
         width = self._buffer_size.Width
         height = self._buffer_size.Height
 
@@ -621,12 +590,10 @@ class CustomPSHostRawUserInterface(System.Management.Automation.Host.PSHostRawUs
         self._buffer = new_buffer
 
     def _is_valid_position(self, x: int, y: int) -> bool:
-        """Check if coordinates are within buffer bounds"""
         return (0 <= y < len(self._buffer)) and (0 <= x < len(self._buffer[0]))
 
     def _fill_rectangle(self, rectangle: Rectangle, fill: BufferCell) -> None:
-        """Fill a rectangular region with the specified cell"""
-        # Rectangle with all coordinates set to -1 means the whole buffer, used by Clear-Host
+        # All coordinates -1 mean the whole buffer, as Clear-Host does
         if rectangle.Left == rectangle.Top == rectangle.Right == rectangle.Bottom == -1:
             rectangle = Rectangle(0, 0, self._buffer_size.Width - 1, self._buffer_size.Height - 1)
             rich.get_console().clear()
@@ -637,7 +604,6 @@ class CustomPSHostRawUserInterface(System.Management.Automation.Host.PSHostRawUs
                     self._buffer[y][x] = fill
 
     def _write_content(self, origin: Coordinates, contents: Any) -> None:
-        """Write a grid of cells (BufferCell[,]) starting at the specified origin"""
         for y in range(contents.GetLength(0)):
             for x in range(contents.GetLength(1)):
                 pos_x = origin.X + x
@@ -647,22 +613,16 @@ class CustomPSHostRawUserInterface(System.Management.Automation.Host.PSHostRawUs
 
 
 class PowerShellError(Exception):
-    """Exception raised when a PowerShell command encounters execution errors."""
+    """A PowerShell command wrote errors."""
 
     def __init__(self, errors: list[ErrorRecord]) -> None:
-        """
-        Initialize PowerShellError with collected error information.
-
-        Args:
-            errors: List of PowerShell error records.
-        """
         self.errors = errors
         message = "PowerShell command failed with errors:\n" + "\n".join(str(e) for e in errors)
         super().__init__(message)
 
 
 class PowerShell:
-    """Wrapper for executing PowerShell commands, getting properties and formatting results."""
+    """PowerShell instance with its runspace."""
 
     def __init__(self) -> None:
         self._ui = CustomPSHostUI()
@@ -693,31 +653,17 @@ class PowerShell:
 
     def execute_script(self, script: str) -> Collection[PSObject]:
         """
-        Execute a PowerShell script and return results.
-
-        Args:
-            script: PowerShell script to execute
-
-        Returns:
-            Collection of result objects from the script
+        Run a script and return its output objects.
 
         Raises:
-            PowerShellError: If the script produces any errors
+            PowerShellError: The script wrote errors, terminating or not.
         """
         self.pwsh.Commands.Clear()
         self.pwsh.Commands.AddScript(script)
         return self._invoke()
 
     def format_output(self, target: Collection[PSObject]) -> str:
-        """
-        Format PowerShell output as they would appear in a PowerShell console.
-
-        Args:
-            target: Collection of objects returned from execute_script()
-
-        Returns:
-            Formatted output string
-        """
+        """Return the output objects formatted as a PowerShell console shows them."""
         if not target:
             return ""
 
@@ -729,20 +675,13 @@ class PowerShell:
 
     def get_property(self, target: Collection[PSObject], property: str) -> Any:
         """
-        Extract a specific property value from the first PowerShell output object.
-
-        Args:
-            target: Collection of PowerShell output objects from execute_script()
-            property: Name of the property which value should be retrieved
-
-        Returns:
-            Property value
+        Return a property of the first output object.
 
         Raises:
-            ValueError: If target is empty
-            KeyError: If the object has no such property
+            ValueError: The output is empty.
+            KeyError: The object has no such property.
         """
-        # Script producing $null returns a collection with single null item
+        # A script that outputs $null returns one null item
         if not target or target[0] is None:
             raise ValueError(f"Cannot get property '{property}' of empty PowerShell output")
 
@@ -754,18 +693,11 @@ class PowerShell:
 
     def get_str_property(self, target: Collection[PSObject], property: str) -> str:
         """
-        Extract a specific property value from the first PowerShell output object in human-readable format.
-
-        Args:
-            target: Collection of PowerShell output objects from execute_script()
-            property: Name of the property which value should be retrieved
-
-        Returns:
-            Property value, or empty string if the value is null
+        Return a property of the first output object as text, as Select-Object -ExpandProperty gives it; "" for null.
 
         Raises:
-            ValueError: If target is empty
-            KeyError: If the object has no such property
+            ValueError: The output is empty.
+            KeyError: The object has no such property.
         """
         if self.get_property(target, property) is None:
             return ""
@@ -780,9 +712,7 @@ class PowerShell:
         return str(results[0]) if results else ""
 
     def _invoke(self, input: Collection[PSObject] | None = None) -> Collection[PSObject]:
-        """
-        Invoke the current commands, raising PowerShellError on both terminating and non-terminating errors.
-        """
+        """Run the current commands, raising PowerShellError on terminating and non-terminating errors."""
         self.pwsh.Streams.ClearStreams()
         try:
             result = self.pwsh.Invoke() if input is None else self.pwsh.Invoke(input)
